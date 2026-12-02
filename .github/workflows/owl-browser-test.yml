@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, feature/hosted-audio]
     paths: ['browser/**', '.github/workflows/owl-browser-test.yml']
+  pull_request:
+    paths: ['browser/**', '.github/workflows/owl-browser-test.yml']
   workflow_dispatch:
 permissions:
   contents: read

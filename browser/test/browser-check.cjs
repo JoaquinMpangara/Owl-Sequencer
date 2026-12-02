@@ -9,11 +9,27 @@ const {chromium} = require('playwright-core');
     page.on('pageerror', e => console.error(e.message));
     // Exercise the real asynchronous directory stream using a sandbox folder
     // in place of the OS dialog in headless Chrome.
-    await page.addInitScript(() => {window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('qa-output',{create:true});});
+    await page.addInitScript(() => {
+      window.showDirectoryPicker = async options => {
+        if (!window.pickerOptions) {
+          window.pickerOptions = options;
+          throw new DOMException('Dialog abgebrochen','AbortError');
+        }
+        return (await navigator.storage.getDirectory()).getDirectoryHandle('qa-output',{create:true});
+      };
+    });
     await page.goto(ORIGIN);
     console.log('Speicherkontingent',await page.evaluate(()=>navigator.storage.estimate()));
-    await page.locator('#folder').click();
+    const single = page.getByRole('radio',{name:/Einzeldownload/});
+    const folder = page.getByRole('radio',{name:/Zielordner/});
+    assert.ok(await single.isChecked());
     await page.locator('#file').setInputFiles(['gross.wav','stumm.mp4','ende.aif'].map(n=>DIR+'/'+n));
+    await folder.check();
+    await page.locator('#folder').click();
+    assert.ok(await page.locator('#start').isDisabled());
+    assert.equal(await page.evaluate(()=>window.pickerOptions.startIn),'downloads');
+    await page.locator('#folder').click();
+    await page.getByText('Gewählter Zielordner: qa-output',{exact:true}).waitFor();
     await page.locator('#start').click();
     await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Stapel beendet.'),null,{timeout:720000});
     const states=await page.locator('#rows li').evaluateAll(rows=>rows.map(r=>r.dataset.state));
@@ -40,5 +56,32 @@ const {chromium} = require('playwright-core');
       return Array.from(new Uint8Array(await f.arrayBuffer()));
     });
     await fs.writeFile(DIR+'/abnahme.m4a',Buffer.from(m4a));
+    await page.locator('#clear').click();
+    await single.check();
+    await page.locator('[value=wav]').check();
+    await page.locator('#file').setInputFiles(DIR+'/ende.aif');
+    await page.locator('#start').click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('link',{name:'Herunterladen'}).click()
+    ]);
+    assert.equal(download.suggestedFilename(),'ende - 48kHz 16bit.wav');
+    await download.saveAs(DIR+'/einzeldownload.wav');
+    const folderBytes = await page.evaluate(async () => {
+      const out = await (await navigator.storage.getDirectory()).getDirectoryHandle('qa-output');
+      const wav = await (await out.getFileHandle('ende - 48kHz 16bit.wav')).getFile();
+      return Array.from(new Uint8Array(await wav.arrayBuffer()));
+    });
+    assert.deepEqual(await fs.readFile(DIR+'/einzeldownload.wav'),Buffer.from(folderBytes));
+    await page.locator('#next').click();
+    await page.getByText('Stapel abgeschlossen.',{exact:true}).waitFor();
+    console.log('Einzeldownload und Zielordner liefern bytegleiche WAV-Dateien.');
+    await page.addInitScript(() => { Object.defineProperty(window,'showDirectoryPicker',{value:undefined,configurable:false,writable:false}); });
+    await page.reload();
+    await folder.check();
+    assert.ok(await page.locator('#folder').isHidden());
+    await page.getByText(/Für die Ordnerwahl Owl/).waitFor();
+    await single.check();
+    await page.locator('#file').setInputFiles(DIR+'/ende.aif');
+    assert.ok(await page.locator('#start').isEnabled());
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
