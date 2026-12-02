@@ -1,0 +1,39 @@
+name: Owl Browser-Stapel prüfen
+on:
+  push:
+    branches: [main, feature/hosted-audio]
+    paths: ['browser/**', '.github/workflows/owl-browser-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y ffmpeg
+          npm install --prefix "$RUNNER_TEMP/owl-qa" --ignore-scripts playwright-core@1.56.1
+      - name: Browserfassung und echte Eingabedateien bereitstellen
+        run: |
+          bash browser/build.sh
+          mkdir -p "$RUNNER_TEMP/owl-input"
+          cd "$RUNNER_TEMP/owl-input"
+          ffmpeg -v error -f lavfi -i sine=sample_rate=44100:duration=1 -c:a pcm_s24be ende.aif
+          ffmpeg -v error -f lavfi -i color=size=32x32:duration=1 -c:v mpeg4 stumm.mp4
+          python3 - <<'PY'
+          import struct
+          size=2**32+4194304
+          h=b'RF64'+struct.pack('<I',0xffffffff)+b'WAVEds64'+struct.pack('<IQQQI',28,72+size,size,size//4,0)+b'fmt '+struct.pack('<IHHIIHH',16,1,2,48000,192000,4,16)+b'data'+struct.pack('<I',0xffffffff)
+          with open('gross.wav','wb') as f:
+              f.write(h);f.seek(size+len(h)-4);f.write(bytes([17,0,34,0]))
+          PY
+      - name: Stapel in Chrome vollständig konvertieren und gespeichertes AAC prüfen
+        run: |
+          python3 -m http.server 8117 --bind 127.0.0.1 --directory browser/dist > "$RUNNER_TEMP/owl-qa.log" 2>&1 &
+          trap 'kill $!' EXIT
+          export DIR="$RUNNER_TEMP/owl-input" CHROME="$(command -v google-chrome)" ORIGIN=http://127.0.0.1:8117 NODE_PATH="$RUNNER_TEMP/owl-qa/node_modules"
+          node browser/test/browser-check.cjs
+          ffprobe -v error -show_entries stream=codec_name,profile,sample_rate -of json "$DIR/abnahme.m4a" | jq -e '.streams[0] | .codec_name=="aac" and .profile=="LC" and .sample_rate=="48000"'
