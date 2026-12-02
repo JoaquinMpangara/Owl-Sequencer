@@ -1,1 +1,104 @@
-# Owl Sequencer
+# Falcon Plugin
+
+Falcon zeigt Eagle-Bibliotheken (`.library`-Ordner) im Browser und macht sie für
+alle Rechner im selben WLAN nutzbar. Ausgewählte Dateien lassen sich an
+DaVinci Resolve Studio übergeben.
+
+Eagle bleibt die Quelle: Falcon kopiert keine Bibliothek, sondern liest sie
+direkt aus dem Ordner. Änderungen in Eagle erscheinen nach wenigen Sekunden im
+Browser.
+
+## Was es kann
+
+- Bibliotheken durchsuchen: Ordnerbaum, Tags, Suche, Vorschau für Bilder und Videos
+- Mehrere Bibliotheken und Ordner in Tabs öffnen, wie im Finder
+- Dateien hochladen, per Knopf oder Drag & Drop auf einen Ordner
+- Ordner anlegen, umbenennen und entfernen
+- Auswahl oder ganze Ordner an DaVinci Resolve übergeben
+- In Resolve von einem Clip zurück zum Element in Eagle springen
+
+## Voraussetzungen
+
+- macOS (Vorschaubilder kommen aus `qlmanage` und `sips`)
+- Python 3.9 oder neuer, ohne weitere Pakete
+- Optional: Eagle 4, DaVinci Resolve Studio
+
+## Starten
+
+```bash
+python3 server.py
+```
+
+Oder `start.command` im Finder doppelklicken. Danach:
+
+- auf diesem Mac: <http://localhost:8765>
+- von anderen Rechnern im WLAN: `http://<Name-des-Macs>.local:8765`
+
+Beim ersten Start ist noch keine Bibliothek eingetragen. Über das **＋** oben
+links eine Bibliothek hinzufügen, oder einen `.library`-Ordner ins Fenster
+ziehen.
+
+## Einstellungen
+
+| Variable | Bedeutung | Standard |
+| --- | --- | --- |
+| `PORT` | Port des Servers | `8765` |
+| `FALCON_ROOTS` | Ordner, in denen nach Bibliotheken gesucht wird, mit `:` getrennt | Benutzerordner |
+| `FALCON_QUEUE` | Ordner für die Aufträge an Resolve | `./queue` |
+
+Welche Bibliotheken eingetragen sind, steht in `libraries.json`. Die Datei
+entsteht beim ersten Hinzufügen und gehört nicht ins Repo. Eine Vorlage liegt
+in `libraries.example.json`.
+
+## DaVinci Resolve
+
+```bash
+python3 install_resolve.py
+```
+
+Das kopiert die Skripte aus `resolve/` in Resolves Skript-Ordner. In Resolve
+erscheinen sie unter **Workspace > Scripts**:
+
+- **Falcon Import** holt die wartenden Aufträge ab und importiert sie in den Media Pool.
+- **In Eagle zeigen** öffnet den Clip unter dem Abspielkopf in Eagle.
+
+Dafür muss in Resolve das externe Scripting auf „Lokal“ stehen
+(Einstellungen > System > Allgemein). Der Server muss einmal gelaufen sein,
+damit die Skripte den Auftragsordner kennen. Er merkt ihn sich in
+`~/Library/Application Support/Falcon Plugin/config.json`.
+
+Resolve und der Falcon-Server müssen auf demselben Mac laufen. Der Import lässt
+sich von jedem Rechner im WLAN anstoßen.
+
+## Wie Falcon schreibt
+
+- Hat Eagle die Bibliothek offen, gehen Uploads und Ordneränderungen über
+  Eagles eigene Schnittstelle (`localhost:41595`). Ordner entfernen geht dann
+  nur in Eagle.
+- Hat Eagle sie nicht offen, schreibt Falcon direkt in den Bibliotheksordner,
+  im Format von Eagle.
+
+## Sicherheit
+
+Falcon hat **keinen Login**. Jeder im selben Netzwerk kann die eingetragenen
+Bibliotheken sehen, Dateien hochladen und Ordner ändern. Nur in einem Netzwerk
+betreiben, dem ihr vertraut, und nicht ins Internet freigeben.
+
+## Aufbau
+
+| Datei | Inhalt |
+| --- | --- |
+| `server.py` | Server und Schnittstelle, nur Python-Standardbibliothek |
+| `index.html` | Die ganze Oberfläche in einer Datei |
+| `resolve/` | Skripte für DaVinci Resolve |
+| `install_resolve.py` | Kopiert die Skripte nach Resolve |
+| `start.command` | Start per Doppelklick |
+
+Zur Laufzeit entstehen `libraries.json`, `uploads/`, `queue/` und `server.log`.
+Sie stehen in `.gitignore`.
+
+## Hinweise
+
+- Das Ordner-Symbol stammt von [Icons8](https://icons8.com).
+- Eagle und DaVinci Resolve sind Marken ihrer Hersteller. Falcon ist ein
+  eigenständiges Werkzeug und gehört zu keinem der beiden.

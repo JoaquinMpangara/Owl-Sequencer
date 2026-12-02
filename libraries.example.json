@@ -1,0 +1,9 @@
+{
+  "libraries": [
+    "/Pfad/zu/Meine Bibliothek.library"
+  ],
+  "active": "/Pfad/zu/Meine Bibliothek.library",
+  "roots": [
+    "/Pfad/zum/Ordner/in/dem/nach/Bibliotheken/gesucht/wird"
+  ]
+}
