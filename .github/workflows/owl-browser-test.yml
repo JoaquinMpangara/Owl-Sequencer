@@ -13,9 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y ffmpeg
-          npm install --prefix "$RUNNER_TEMP/owl-qa" --ignore-scripts playwright-core@1.56.1
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/owl-tools" imageio-ffmpeg==0.6.0
+          mkdir -p "$RUNNER_TEMP/owl-bin"
+          ln -s "$(PYTHONPATH="$RUNNER_TEMP/owl-tools" python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/owl-bin/ffmpeg"
+          echo "$RUNNER_TEMP/owl-bin" >> "$GITHUB_PATH"
+          npm install --prefix "$RUNNER_TEMP/owl-qa" --ignore-scripts playwright-core@1.56.1 ffprobe-static@3.1.0
       - name: Browserfassung und echte Eingabedateien bereitstellen
         run: |
           bash browser/build.sh
@@ -36,4 +38,4 @@ jobs:
           trap 'kill $!' EXIT
           export DIR="$RUNNER_TEMP/owl-input" CHROME="$(command -v google-chrome)" ORIGIN=http://127.0.0.1:8117 NODE_PATH="$RUNNER_TEMP/owl-qa/node_modules"
           node browser/test/browser-check.cjs
-          ffprobe -v error -show_entries stream=codec_name,profile,sample_rate -of json "$DIR/abnahme.m4a" | jq -e '.streams[0] | .codec_name=="aac" and .profile=="LC" and .sample_rate=="48000"'
+          "$(node -p "require('ffprobe-static').path")" -v error -show_entries stream=codec_name,profile,sample_rate -of json "$DIR/abnahme.m4a" | jq -e '.streams[0] | .codec_name=="aac" and .profile=="LC" and .sample_rate=="48000"'
