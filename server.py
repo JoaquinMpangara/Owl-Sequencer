@@ -86,6 +86,7 @@ class Library:
     def __init__(self, path):
         self.path = Path(path)
         self.lock = threading.Lock()
+        self.import_lock = threading.Lock()
         self.checked = 0.0
         self.stamp = None
         self.data = None
@@ -258,7 +259,8 @@ def public_view(lib):
     data = lib.get() if lib else None
     if data is None:
         return {"items": [], "folders": [], "tree": [], "tags": [], "library": "", "empty": True}
-    items = [{k: v for k, v in it.items() if not k.startswith("_")} for it in data["items"].values()]
+    items = [dict({k: v for k, v in it.items() if not k.startswith("_")},
+                  audioConvertible=it["ext"].lower() in AUDIO_INPUTS) for it in data["items"].values()]
     items.sort(key=lambda it: it["name"].lower())
     return {"items": items, "folders": list(data["folders"].values()), "tree": data["tree"],
             "tags": data["tags"], "library": lib.path.name, "libId": lib_key(lib.path), "empty": False}
@@ -476,9 +478,65 @@ def add_file(lib, src, filename, folder):
                 raise ValueError("Eagle hat die Datei abgelehnt.")
         item_id = answer.get("data")  # newer Eagle versions answer with the new item's id
         return "eagle", item_id if isinstance(item_id, str) else None
-    item_id = _write_into_library(lib, src, stem, ext, folder)
+    with lib.import_lock:
+        item_id = _write_into_library(lib, src, stem, ext, folder)
     lib.get(force=True)
     return "direct", item_id
+
+
+AUDIO_INPUTS = {"aif": "aiff", "aiff": "aiff", "aifc": "aiff", "mp4": "mov",
+                "m4a": "mov", "wav": "wav", "flac": "flac", "mp3": "mp3",
+                "aac": "aac", "ogg": "ogg", "opus": "ogg"}
+
+
+def convert_audio(body):
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+        raise ValueError("Ein Audioelement auswählen.")
+    lib = REG.pick(body.get("lib"))
+    if not lib or lib_key(lib.path) != body.get("lib"):
+        raise ValueError("Bibliothek nicht gefunden.")
+    data = lib.get()
+    item = data["items"].get(body.get("id")) if data else None
+    if not item:
+        raise ValueError("Element nicht gefunden.")
+    source = Path(item["_main"]).resolve()
+    if not source.is_relative_to((lib.path / "images").resolve()) or not source.is_file():
+        raise ValueError("Die Quelldatei fehlt in der Bibliothek.")
+    demuxer = AUDIO_INPUTS.get(item["ext"].lower())
+    target = body.get("format")
+    if not demuxer or target not in ("wav", "m4a"):
+        raise ValueError("Dieses Audioformat wird nicht unterstützt.")
+    encoder = shutil.which("ffmpeg")
+    if not encoder:
+        raise ValueError("Für die Audiokonvertierung muss FFmpeg auf dem Falcon-Server im PATH liegen.")
+    folders = item["folders"]
+    folder = body.get("folder")
+    if folder not in folders:
+        folder = next((f for f in folders if f in data["folders"]), None)
+    wav = target == "wav"
+    name = Path(item["name"]).name + (" - 48kHz 16bit.wav" if wav else " - 48kHz AAC.m4a")
+    options = ["-c:a", "pcm_s16le", "-rf64", "auto"] if wav else [
+        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "256k", "-movflags", "+faststart"]
+    _clean_uploads()
+    UPLOAD_DIR.mkdir(exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix="audio-", dir=UPLOAD_DIR))
+    keep_for_eagle = False
+    try:
+        output = staging / name
+        command = [encoder, "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "file",
+                   "-f", demuxer, "-i", str(source), "-map", "0:a:0", "-map_metadata", "-1",
+                   "-map_chapters", "-1", "-ar", "48000", *options, str(output)]
+        result = subprocess.run(command, stderr=subprocess.PIPE, timeout=3600)
+        if result.returncode or not output.is_file() or not output.stat().st_size:
+            raise ValueError("Keine lesbare Tonspur oder die Konvertierung ist fehlgeschlagen.")
+        via, item_id = add_file(lib, output, name, folder)
+        keep_for_eagle = via == "eagle"
+        return {"ok": True, "name": name, "id": item_id, "via": via}
+    except subprocess.TimeoutExpired:
+        raise ValueError("Zeitlimit für die Audiokonvertierung erreicht.") from None
+    finally:
+        if not keep_for_eagle:
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def _eagle_post(path, payload):
@@ -733,6 +791,8 @@ class Handler(BaseHTTPRequestHandler):
                 REG.set_active(body.get("path", ""))
             elif parts == ["api", "folder"]:
                 return self._send_json({"ok": True, "via": folder_op(REG.pick(body.get("lib")), body)})
+            elif parts == ["api", "audio", "convert"]:
+                return self._send_json(convert_audio(body))
             elif parts == ["api", "resolve"]:
                 return self._send_json(queue_job(body))
             elif parts == ["api", "resolve", "run"]:

@@ -50,6 +50,12 @@ Welche Bibliotheken eingetragen sind, steht in `libraries.json`. Die Datei
 entsteht beim ersten Hinzufügen und gehört nicht ins Repo. Eine Vorlage liegt
 in `libraries.example.json`.
 
+## Audio konvertieren
+
+Auf dem Falcon-Server muss `ffmpeg` im PATH verfügbar sein. Zum Prüfen im selben Terminal wie Falcon `ffmpeg -version` aufrufen. Ein einzelnes Element auswählen, im Inspektor das Audioformat wählen und **Als neue Audiodatei speichern** anklicken.
+
+Falcon liest AIF, AIFF, AIFC, M4A (AAC oder Apple Lossless), MP4 mit Tonspur, WAV, FLAC, MP3, AAC, Ogg Vorbis und Opus. Aus einer MP4 übernimmt es die erste Tonspur. Als Ausgabe stehen WAV mit 48 kHz und 16-Bit-PCM sowie M4A mit 48 kHz und AAC-LC (Zielbitrate 256 kbit/s) bereit. Die Quelldatei bleibt erhalten. Der neue Eintrag landet im ausgewählten Quellordner, sonst im ersten zugewiesenen Ordner oder in der Bibliothekswurzel.
+
 ## DaVinci Resolve
 
 ```bash

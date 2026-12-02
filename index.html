@@ -291,6 +291,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isVideo = (it) => VIDEO.includes((it.ext || "").toLowerCase());
+const convertingAudio = new Set();
 const fullName = (it) => it.name + (it.ext ? "." + it.ext : "");
 const baseName = (p) => p.split("/").pop();
 function fmtSize(n) {
@@ -534,7 +535,7 @@ function renderInspector() {
   const src = `/media/${encodeURIComponent(it.id)}?${libQ()}`;
   const preview = isVideo(it)
     ? `<video src="${src}" controls preload="metadata"></video>`
-    : `<img src="${src}" alt="">`;
+    : it.audioConvertible ? `<audio src="${src}" controls preload="none"></audio>` : `<img src="${src}" alt="">`;
   const tags = it.tags.length
     ? `<div class="taglist">${it.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>`
     : `<div class="field muted">Keine Tags</div>`;
@@ -551,6 +552,13 @@ function renderInspector() {
       <dt>ID</dt><dd>${esc(it.id)}</dd>
     </dl>
     <div class="prop-h">Tags</div>${tags}
+    ${it.audioConvertible && S.picked.size === 1 && S.picked.has(it.id) ? `
+      <label class="prop-h" for="audio-format">Audioformat</label>
+      <select class="sort" id="audio-format">
+        <option value="wav">WAV · 48 kHz · 16 Bit PCM</option>
+        <option value="m4a">M4A · 48 kHz · AAC</option>
+      </select>
+      <button class="export" data-convert ${convertingAudio.has(JSON.stringify([tab().lib,it.id])) ? "disabled" : ""}>Als neue Audiodatei speichern</button>` : ""}
     <button class="export" data-resolve>⇪ In DaVinci importieren${S.picked.size > 1 ? ` (${S.picked.size})` : ""}</button>
     <a class="export" href="${src}" download="${esc(fullName(it))}">⇪ Exportieren</a>`;
 }
@@ -865,6 +873,29 @@ async function sendToResolve() {
   }
 }
 $("insp").addEventListener("click", (e) => { if (e.target.closest("[data-resolve]")) sendToResolve(); });
+$("insp").addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-convert]");
+  if (!button) return;
+  const current = tab();
+  const body = {lib: current.lib, id: S.sel, folder: S.folder, format: $("audio-format").value};
+  const key = JSON.stringify([body.lib, body.id]);
+  if (convertingAudio.has(key)) return;
+  convertingAudio.add(key);
+  button.disabled = true;
+  $("status").textContent = "Audiodatei wird konvertiert …";
+  try {
+    const result = await api("/api/audio/convert", body);
+    if (tab() === current) {
+      await load(true);
+      if (tab() === current) $("status").textContent = result.name + (result.via === "eagle" ? " an Eagle übergeben." : " gespeichert.");
+    }
+  } catch (error) {
+    if (tab() === current) $("status").textContent = error.message;
+  } finally {
+    convertingAudio.delete(key);
+    if (tab() === current && S.sel === body.id) renderInspector();
+  }
+});
 
 /* drag & drop: a browser cannot read the path of a dropped folder, so the
    server matches the folder name against the libraries it can find */
