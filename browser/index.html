@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#191c20"><title>Owl Sequencer · Audiokonverter</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<header><div class="brand"><i aria-hidden="true">◉</i> Owl Sequencer</div></header>
+<main><h1>Audiokonverter</h1><p class="lead">Audiodateien im Stapel in WAV oder M4A umwandeln. Deine Dateien bleiben auf deinem Gerät.</p>
+<form id="form"><section><h2>Eingabedateien</h2>
+<label id="drop" class="drop"><input id="file" type="file" multiple accept=".aif,.aiff,.aifc,.m4a,.mp4,.wav,.flac,.mp3,.aac,.ogg,.opus" aria-label="Audiodateien auswählen">
+<span class="icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+<strong id="name">Dateien auswählen</strong><span id="detail">oder mehrere Dateien hier hineinziehen</span></label>
+<p class="hint">AIF / AIFF / AIFC, WAV, FLAC, MP3, AAC, M4A, Ogg, Opus und MP4 mit Tonspur.</p></section>
+<section class="settings"><h2>Ausgabeformat</h2><fieldset><legend class="sr">Ausgabeformat wählen</legend>
+<label class="choice"><input type="radio" name="format" value="wav" checked><span><b>WAV</b><small>48 kHz · 16-Bit-PCM</small></span></label>
+<label class="choice"><input type="radio" name="format" value="m4a"><span><b>M4A</b><small>48 kHz · AAC-LC · 256 kbit/s</small></span></label>
+</fieldset><button type="button" class="folder" id="folder">Zielordner wählen</button><small id="where">Ohne Zielordner die Ergebnisse einzeln herunterladen.</small><button type="submit" id="start" disabled>Stapel konvertieren</button></section></form>
+<div class="feedback"><p role="status" id="status"></p><progress id="progress" hidden aria-label="Konvertierungsfortschritt"></progress><button id="cancel" class="sub" hidden>Abbrechen</button></div>
+<section class="queue" id="queue" hidden><div class="qhead"><h2>Warteschlange</h2><button id="clear" class="sub">Liste leeren</button></div><p id="totals"></p><ol id="rows"></ol></section>
+<section id="result" hidden><div><h2>Datei bereit</h2><p id="outputName"></p></div><a id="download" class="download">Herunterladen</a><button type="button" class="sub" id="next" disabled>Gespeichert · weiter</button></section></main>
+<footer><span>Owl Sequencer</span><nav><a href="https://github.com/JoaquinMpangara/Owl-Sequencer">GitHub</a><a href="vendor/SOURCE.txt">Codec &amp; Lizenz</a></nav></footer>
+</body></html>
