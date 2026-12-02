@@ -1,0 +1,21 @@
+{
+ "hinweis": "Vorlage. Als sammlungen.lokal.json kopieren und mit den Ordnernamen der eigenen Sammlungen füllen. Muster sind reguläre Ausdrücke auf dem Quellpfad; {1} steht für die erste Klammer.",
+ "sammlungen": [
+  [
+   "Meine Filmtöne/([^/]+)",
+   "Filmton",
+   "{1}"
+  ],
+  [
+   "Vogelstimmen",
+   "Tiere",
+   "Vögel"
+  ],
+  [
+   "Dampfloks",
+   "Fahrzeuge",
+   "Züge & Bahnen"
+  ]
+ ],
+ "atmo": "Stadtatmos|Naturatmos"
+}

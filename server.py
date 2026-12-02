@@ -15,6 +15,7 @@ Env:  PORT=8765            port to listen on
       FALCON_QUEUE=path    folder for DaVinci Resolve jobs (default: ./queue)
 """
 import hashlib
+import ipaddress
 import json
 import mimetypes
 import os
@@ -31,8 +32,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import clips
+import klang
+
 HERE = Path(__file__).resolve().parent
-CONFIG = HERE / "libraries.json"      # list of libraries, active one, search roots
+CONFIG = Path(os.environ.get("FALCON_CONFIG") or HERE / "libraries.json")  # libraries, active one, search roots
 QUEUE_DIR = Path(os.environ.get("FALCON_QUEUE") or HERE / "queue")  # jobs for the DaVinci plugin
 UPLOAD_DIR = HERE / "uploads"         # incoming files, before they go into a library
 EAGLE_API = "http://localhost:41595"  # Eagle's own local API, when Eagle is running
@@ -638,6 +642,26 @@ def folder_op(lib, body):
     return "direct"
 
 
+CLIPMARKER_DIR = HERE / "clipmarker" / "eagle-plugin" / "core"
+CLIPMARKER_FILES = {"clipmarker.js", "clipmarker.css"}
+
+
+def clip_item_path(item_id, lib_id):
+    """File of a library item, or of a buffer source (by id) when the item is not in that library."""
+    lib = REG.pick(lib_id)
+    data = lib.get() if lib else None
+    item = data["items"].get(item_id) if data else None
+    return item["_main"] if item else clips.source_path(item_id)
+
+
+def clip_source_path(q):
+    """Fill in the file path of a source the browser marked (it only knows the Eagle id)."""
+    lib = REG.pick(q.get("bibliothek"))
+    data = lib.get() if lib else None
+    item = data["items"].get(q.get("id")) if data else None
+    return item["_main"] if item else None
+
+
 def _clean_uploads():
     """Remove upload leftovers older than an hour (Eagle copies them asynchronously)."""
     if not UPLOAD_DIR.is_dir():
@@ -645,6 +669,31 @@ def _clean_uploads():
     for d in UPLOAD_DIR.iterdir():
         if d.is_dir() and time.time() - d.stat().st_mtime > 3600:
             shutil.rmtree(d, ignore_errors=True)
+
+
+def local_origin(origin):
+    """True for a page that comes from this Mac or from a private network address."""
+    host = (urllib.parse.urlparse(origin).hostname or "").lower()
+    if host in ("localhost", "::1") or host.endswith((".local", ".localhost")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
+def klang_search(query):
+    """Sound search for Motion Studio: the recordings that sound most like the text."""
+    lib = REG.pick((query.get("lib") or [None])[0])
+    if lib is None:
+        raise klang.NichtBereit("Keine aktive Bibliothek.")
+    key = lib_key(lib.path)
+    hits = klang.suche(lib.path, (query.get("q") or [""])[0], (query.get("n") or [10])[0],
+                       (query.get("ordner") or [""])[0])
+    for h in hits:
+        h["media"] = f"/media/{urllib.parse.quote(h['id'])}?lib={key}"
+    return {"frage": " ".join((query.get("q") or [""])[0].split()), "bibliothek": key, "treffer": hits}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -656,8 +705,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        self._cors()
         self.end_headers()
         self.wfile.write(body)
+
+    def _cors(self):
+        """Let pages served from this Mac or the local network read the answer (Motion Studio)."""
+        origin = self.headers.get("Origin", "")
+        if local_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
 
     def _send_json(self, obj, status=200):
         self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
@@ -689,6 +746,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "no-cache")
+        self._cors()
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
@@ -719,6 +777,45 @@ class Handler(BaseHTTPRequestHandler):
 
         if parts == ["api", "libraries"]:
             return self._send_json(REG.listing())
+
+        if len(parts) == 2 and parts[0] == "clipmarker" and parts[1] in CLIPMARKER_FILES:
+            return self._send_file(CLIPMARKER_DIR / parts[1])
+        if parts == ["api", "clips"]:
+            return self._send_json(clips.load())
+        if len(parts) == 4 and parts[:3] == ["api", "clips", "media"]:
+            src = clips.source_path(parts[3])
+            return self._send_file(src) if src else self._send_json({"error": "not found"}, 404)
+        if len(parts) == 4 and parts[:3] == ["api", "clips", "peaks"] or len(parts) == 4 and parts[:3] in (["api", "clips", "proxy"], ["api", "clips", "info"]):
+            src = clip_item_path(parts[3], (query.get("lib") or [None])[0])
+            if not src:
+                return self._send_json({"error": "not found"}, 404)
+            try:
+                if parts[2] == "peaks":
+                    return self._send_json(clips.peaks(src))
+                if parts[2] == "info":
+                    return self._send_json(clips.info(src))
+                return self._send_file(clips.proxy(src))
+            except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+                return self._send_json({"error": str(e)}, 400)
+        if len(parts) == 4 and parts[:3] == ["api", "clips", "file"]:
+            try:
+                f = clips.clip_file(parts[3])
+            except ValueError as e:
+                return self._send_json({"error": str(e)}, 400)
+            return self._send_file(f) if f else self._send_json({"error": "not found"}, 404)
+
+        if parts in (["api", "klang"], ["api", "klang", "vokabeln"]):
+            try:
+                if len(parts) == 3:  # the sound knowledge as glossary rows for Motion Studio
+                    lib = REG.pick((query.get("lib") or [None])[0])
+                    if lib is None:
+                        raise klang.NichtBereit("Keine aktive Bibliothek.")
+                    return self._send_json(klang.vokabeln(lib.path))
+                return self._send_json(klang_search(query))
+            except klang.NichtBereit as e:
+                return self._send_json({"error": str(e)}, 503)
+            except ValueError as e:
+                return self._send_json({"error": str(e)}, 400)
 
         if parts == ["api", "library"]:
             force = query.get("refresh") == ["1"]
@@ -797,6 +894,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(queue_job(body))
             elif parts == ["api", "resolve", "run"]:
                 return self._send_json(run_resolve())
+            elif parts == ["api", "clips"]:
+                saved, current = clips.save(body, clip_source_path)
+                return self._send_json(saved) if saved else self._send_json(current, 409)
+            elif parts == ["api", "clips", "export"]:
+                return self._send_json(clips.export(body.get("ids") or [], body.get("folder"), bool(body.get("reveal"))))
+            elif parts == ["api", "clips", "copy"]:
+                return self._send_json(clips.copy_to_clipboard(body.get("ids") or []))
+            elif parts == ["api", "clips", "reveal"]:
+                folder = clips.export_folder()
+                os.makedirs(folder, exist_ok=True)
+                subprocess.run(["/usr/bin/open", folder], timeout=10)
+                return self._send_json({"ok": True, "folder": folder})
+            elif parts == ["api", "clips", "resolve"]:
+                n = clips.resolve_job(body.get("ids") or [], QUEUE_DIR)
+                return self._send_json({"queued": n, "bin": "Falcon Clips", "resolve": run_resolve() if body.get("run") else None})
             else:
                 return self._send_json({"error": "not found"}, 404)
         except ValueError as e:

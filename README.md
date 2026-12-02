@@ -103,6 +103,33 @@ betreiben, dem ihr vertraut, und nicht ins Internet freigeben.
 Zur Laufzeit entstehen `libraries.json`, `uploads/`, `queue/` und `server.log`.
 Sie stehen in `.gitignore`.
 
+## Owl: Archive einsortieren, anhören und nach Klang suchen
+
+Owl baut aus einem unsortierten Tonarchiv eine neue Eagle-Bibliothek und ein
+Hörverzeichnis. Die Quelle wird nur gelesen.
+
+```bash
+python3 einsortieren.py --quelle /Pfad/Archiv --ziel /Pfad/Name.library --format wav16
+.venv/bin/python hoeren.py /Pfad/Name.library
+```
+
+- `einsortieren.py` benennt jede Aufnahme nach der Regel „Merkmal, Handlung,
+  Umgebung“, wählt den Ordner, wandelt in ein einheitliches Format und schreibt
+  die Tags. Ein abgebrochener Lauf lässt sich fortsetzen.
+- `hoeren.py` hört jede Aufnahme mit einem lokalen Modell an und speichert einen
+  Klang-Fingerabdruck in `Name.owl/hoerverzeichnis`. Braucht `torch`,
+  `transformers` und `numpy` in `.venv`; das Modell wird beim ersten Start geladen.
+- `GET /api/klang?q=violin` liefert die Aufnahmen, die danach klingen. Das ist der
+  Anschluss für Motion Studio. Der Server muss dafür mit `.venv/bin/python` laufen
+  (`start.command` macht das von selbst).
+- `vertonen.py` nimmt einen stummen Film, die Klang-Ereignisse einer Szene und
+  einen Plan mit Suchfragen und mischt daraus die Tonspur.
+
+Regeln für eigene Sammlungen stehen in `sammlungen.lokal.json` (Vorlage:
+`sammlungen.beispiel.json`). Die Datei bleibt lokal, ebenso `berichte/`.
+
+Tests: `.venv/bin/python -m unittest`
+
 ## Hinweise
 
 - Das Ordner-Symbol stammt von [Icons8](https://icons8.com).

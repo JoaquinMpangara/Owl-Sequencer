@@ -14,3 +14,12 @@ backup-*/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Trial-run reports (contain file names from licensed libraries)
+berichte/
+
+# Local Python environment for the listening model
+.venv/
+
+# Regeln für die eigenen Sammlungen: verraten, welche Bibliotheken man besitzt
+sammlungen.lokal.json
