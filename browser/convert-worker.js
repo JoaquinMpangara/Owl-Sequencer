@@ -15,6 +15,9 @@ self.onmessage = async ({data:{file, format, tmp}}) => {
     const scratch = await cache.getFileHandle(tmp, {create:true});
     access = await scratch.createSyncAccessHandle();
     const reader = new FileReaderSync();
+    // A single read-ahead window keeps thousands of small decoder reads from
+    // causing thousands of disk requests. A seek simply replaces the window.
+    let windowStart = -1, windowBytes = new Uint8Array(0);
     let last = 0;
     core.setProgress(({progress}) => {
       if (Date.now() - last > 350 && Number.isFinite(progress) && progress >= 0 && progress <= 1) {
@@ -25,9 +28,14 @@ self.onmessage = async ({data:{file, format, tmp}}) => {
     convertFile(core, file.name.split('.').pop().toLowerCase(), format, {
       size: () => file.size,
       read(view, at) {
-        const chunk = new Uint8Array(reader.readAsArrayBuffer(file.slice(at, at + view.length)));
-        view.set(chunk);
-        return chunk.length;
+        if (at >= file.size || !view.length) return 0;
+        const length = Math.min(file.size - at, view.length);
+        if (at < windowStart || at + length > windowStart + windowBytes.length) {
+          windowStart = at;
+          windowBytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(at, at + Math.max(length, 2 ** 20))));
+        }
+        view.set(windowBytes.subarray(at - windowStart, at - windowStart + length));
+        return length;
       }
     }, {
       size: () => access.getSize(),
