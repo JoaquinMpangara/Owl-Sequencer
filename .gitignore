@@ -1,0 +1,16 @@
+# Local state: which libraries this machine serves
+libraries.json
+
+# Runtime data: uploaded files and DaVinci Resolve jobs (contain local file paths)
+uploads/
+queue/
+server.log
+*.falcon-tmp
+
+# Local backups
+backup-*/
+
+# System and Python leftovers
+.DS_Store
+__pycache__/
+*.pyc
