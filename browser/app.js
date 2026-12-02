@@ -1,6 +1,6 @@
 const el = id => document.getElementById(id);
 const jobs = [];
-let destination, active, downloadURL, acknowledge;
+let directory, choosingDirectory = false, active, downloadURL, acknowledge;
 const supported = /\.(aif|aiff|aifc|wav|flac|mp3|aac|ogg|opus|m4a|mp4)$/i;
 const units = new Intl.NumberFormat('de-DE',{maximumFractionDigits:2});
 function size(n) {
@@ -15,10 +15,10 @@ function update() {
   el('queue').hidden = !count;
   el('totals').textContent = count + (count===1?' Datei':' Dateien') + ' · ' + size(jobs.reduce((sum,j)=>sum+j.file.size,0)) + ' · ' + done + ' fertig';
   el('name').textContent = count ? 'Weitere Dateien hinzufügen' : 'Dateien auswählen';
-  el('start').disabled = !!active || !jobs.some(j=>['queued','error','stopped'].includes(j.state));
+  el('start').disabled = !!active || choosingDirectory || (folderMode() && !directory) || !jobs.some(j=>['queued','error','stopped'].includes(j.state));
   el('file').disabled = el('clear').disabled = !!active;
-  document.querySelectorAll('[name=format]').forEach(r=>r.disabled=!!active);
-  el('folder').disabled = !!active;
+  document.querySelectorAll('[name=format], [name=saving]').forEach(r=>r.disabled=!!active || choosingDirectory);
+  el('folder').disabled = !!active || choosingDirectory;
   el('cancel').hidden = !active;
 }
 function add(files) {
@@ -40,13 +40,41 @@ for (const event of ['dragenter','dragover']) drop.addEventListener(event,e=>{ e
 drop.ondragleave = ()=>drop.classList.remove('over');
 drop.ondrop = e=>{e.preventDefault();drop.classList.remove('over');add(e.dataTransfer.files);};
 el('clear').onclick = ()=>{jobs.length=0;el('rows').replaceChildren();el('status').textContent='';update();};
-el('folder').hidden = !window.showDirectoryPicker;
-el('folder').onclick = async ()=>{
+const canChooseDirectory = typeof window.showDirectoryPicker === 'function';
+function folderMode() {
+  return el('form').elements.saving.value === 'folder';
+}
+function renderSaving(errorMessage = '') {
+  const folder = folderMode();
+  el('folder').hidden = !folder || !canChooseDirectory;
+  el('folder').textContent = directory ? 'Ordner ändern' : 'Ordner auswählen';
+  el('own-tab').hidden = !folder || window.top === window.self || (canChooseDirectory && !errorMessage);
+  let hint = 'Es gilt dein eingestellter Downloadordner, meist „Downloads“.';
+  if (folder) {
+    hint = directory ? 'Gewählter Zielordner: ' + directory.name : 'Wähle „Downloads“ oder einen anderen Ordner auf deinem Rechner.';
+    if (!canChooseDirectory) hint = 'Für die Ordnerwahl Owl in einem eigenen Chrome- oder Edge-Fenster öffnen. Hier kannst du Einzeldownload wählen.';
+  }
+  el('where').textContent = errorMessage || hint;
+  update();
+}
+el('saving').onchange = () => renderSaving();
+el('folder').onclick = async () => {
+  choosingDirectory = true;
+  update();
+  let message = '';
   try {
-    destination = await showDirectoryPicker({id:'owl-output',mode:'readwrite'});
-    el('where').textContent = 'Zielordner: ' + destination.name;
-  } catch(e) { if(e.name !== 'AbortError') el('status').textContent='Ordnerzugriff hier nicht verfügbar. Einzelne Downloads sind möglich.'; }
+    directory = await window.showDirectoryPicker({id:'owl-output', mode:'readwrite', startIn:directory || 'downloads'});
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      message = 'Ordnerzugriff fehlgeschlagen. Öffne Owl in einem eigenen Chrome- oder Edge-Fenster oder wähle Einzeldownload.';
+      if (directory) message += ' Weiterhin gewählt: ' + directory.name;
+    }
+  } finally {
+    choosingDirectory = false;
+    renderSaving(message);
+  }
 };
+renderSaving();
 
 async function uniqueTarget(dir, base, ext) {
   for (let i=0;;i++) {
@@ -60,7 +88,7 @@ async function uniqueTarget(dir, base, ext) {
   }
 }
 
-async function saveToFolder(file,base,format,signal) {
+async function saveToFolder(destination,file,base,format,signal) {
   const save = async ()=>{
     signal.throwIfAborted();
     const out = await uniqueTarget(destination,base,format);
@@ -138,7 +166,7 @@ async function processJob(run,job,format,dir) {
       signal.throwIfAborted();mark(job,'active','Wird gespeichert …');
       const base=job.file.name.replace(/\.[^.]+$/,'')+(format==='wav'?' - 48kHz 16bit':' - 48kHz AAC');
       let name=base+'.'+format;
-      if(destination) name=await saveToFolder(output,base,format,signal);
+      if(run.destination) name=await saveToFolder(run.destination,output,base,format,signal);
       else await manualSave(output,name,signal);
       completed=true;mark(job,'ok','Gespeichert · '+name);
     } finally {
@@ -152,12 +180,12 @@ async function processJob(run,job,format,dir) {
 }
 el('cancel').onclick=()=>active?.controller.abort(new DOMException('Abgebrochen','AbortError'));
 el('form').onsubmit=async e=>{
-  e.preventDefault();if(active)return;
+  e.preventDefault();if(active || choosingDirectory || (folderMode() && !directory))return;
   if(!navigator.storage?.getDirectory||!globalThis.DecompressionStream){
     el('status').textContent='Dieser Browser unterstützt den benötigten Dateispeicher nicht. Bitte Owl in einem aktuellen Browserfenster öffnen.';return;
   }
   const format=new FormData(el('form')).get('format');
-  const run={controller:new AbortController(),worker:null};active=run;update();
+  const run={controller:new AbortController(),worker:null,destination:folderMode() ? directory : null};active=run;update();
   const pending=jobs.filter(j=>j.state!=='ok');
   el('progress').hidden=false;
   try {

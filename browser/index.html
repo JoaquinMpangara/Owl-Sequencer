@@ -12,7 +12,15 @@
 <section class="settings"><h2>Ausgabeformat</h2><fieldset><legend class="sr">Ausgabeformat wählen</legend>
 <label class="choice"><input type="radio" name="format" value="wav" checked><span><b>WAV</b><small>48 kHz · 16-Bit-PCM</small></span></label>
 <label class="choice"><input type="radio" name="format" value="m4a"><span><b>M4A</b><small>48 kHz · AAC-LC · 256 kbit/s</small></span></label>
-</fieldset><button type="button" class="folder" id="folder">Zielordner wählen</button><small id="where">Ohne Zielordner die Ergebnisse einzeln herunterladen.</small><button type="submit" id="start" disabled>Stapel konvertieren</button></section></form>
+</fieldset>
+<fieldset id="saving"><legend>Speicherort</legend>
+<label class="choice"><input type="radio" name="saving" value="single" checked><span><b>Einzeldownload</b><small>Jede fertige Datei über den Browser herunterladen.</small></span></label>
+<label class="choice"><input type="radio" name="saving" value="folder"><span><b>Zielordner</b><small>Alle Ergebnisse im gewählten Ordner speichern.</small></span></label>
+</fieldset>
+<button type="button" class="folder" id="folder" hidden>Ordner auswählen</button>
+<small id="where" role="status">Es gilt dein eingestellter Downloadordner, meist „Downloads“.</small>
+<a id="own-tab" href="./" target="_blank" rel="noopener" hidden>Owl in eigenem Tab öffnen</a>
+<button type="submit" id="start" disabled>Stapel konvertieren</button></section></form>
 <div class="feedback"><p role="status" id="status"></p><progress id="progress" hidden aria-label="Konvertierungsfortschritt"></progress><button id="cancel" class="sub" hidden>Abbrechen</button></div>
 <section class="queue" id="queue" hidden><div class="qhead"><h2>Warteschlange</h2><button id="clear" class="sub">Liste leeren</button></div><p id="totals"></p><ol id="rows"></ol></section>
 <section id="result" hidden><div><h2>Datei bereit</h2><p id="outputName"></p></div><a id="download" class="download">Herunterladen</a><button type="button" class="sub" id="next" disabled>Gespeichert · weiter</button></section></main>
