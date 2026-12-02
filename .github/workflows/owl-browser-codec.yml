@@ -1,0 +1,39 @@
+name: Browser-Codec für Owl
+on:
+  push:
+    branches: [feature/hosted-audio]
+    paths: ['.github/workflows/owl-browser-codec.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offizielles FFmpeg-Browserpaket für die statische Auslieferung packen
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cd "$work"
+          npm pack --ignore-scripts @ffmpeg/core@0.12.10
+          tar xzf ffmpeg-core-0.12.10.tgz
+          out="$work/runtime"
+          mkdir "$out"
+          cp package/dist/umd/ffmpeg-core.js "$out/core.js"
+          gzip -9nc package/dist/umd/ffmpeg-core.wasm > core.gz
+          split -b 240000 -d -a 3 core.gz part-
+          for f in part-*; do base64 -w 0 "$f" > "$out/$f.b64"; done
+          sha256sum package/dist/umd/ffmpeg-core.wasm | cut -d' ' -f1 > "$out/wasm.sha256"
+          cp package/package.json "$out/upstream-package.json"
+          curl -fsSL https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt -o "$out/COPYING"
+          printf '%s\n' 'FFmpeg WebAssembly @ffmpeg/core 0.12.10 (GPL-2.0-or-later).' 'Corresponding source and build scripts: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.15' 'Package: https://registry.npmjs.org/@ffmpeg/core/-/core-0.12.10.tgz' > "$out/SOURCE.txt"
+          cd "$GITHUB_WORKSPACE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --orphan owl-browser-codec-build
+          cp "$out"/* .
+          git add COPYING SOURCE.txt core.js part-*.b64 upstream-package.json wasm.sha256
+          git commit -m 'FFmpeg 0.12.10 als versionierte Browser-Laufzeit bereitstellen'
+          git push origin HEAD:refs/heads/assets/ffmpeg-core-0.12.10
