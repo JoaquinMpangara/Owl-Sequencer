@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const {chromium} = require('playwright-core');
 (async () => {
   const {DIR, CHROME, ORIGIN} = process.env;
-  const browser = await chromium.launch({executablePath:CHROME, args:['--no-sandbox']});
+  const browser = await chromium.launchPersistentContext(DIR + '/chrome-profile',{executablePath:CHROME, args:['--no-sandbox']});
   try {
     const page = await browser.newPage();
     page.on('pageerror', e => console.error(e.message));
@@ -11,11 +11,13 @@ const {chromium} = require('playwright-core');
     // in place of the OS dialog in headless Chrome.
     await page.addInitScript(() => {window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('qa-output',{create:true});});
     await page.goto(ORIGIN);
+    console.log('Speicherkontingent',await page.evaluate(()=>navigator.storage.estimate()));
     await page.locator('#folder').click();
     await page.locator('#file').setInputFiles(['gross.wav','stumm.mp4','ende.aif'].map(n=>DIR+'/'+n));
     await page.locator('#start').click();
     await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Stapel beendet.'),null,{timeout:720000});
     const states=await page.locator('#rows li').evaluateAll(rows=>rows.map(r=>r.dataset.state));
+    console.log('Stapelstatus',await page.locator('#rows').innerText());
     assert.deepEqual(states,['ok','error','ok']);
     const info=await page.evaluate(async ()=>{
       const root=await navigator.storage.getDirectory(),out=await root.getDirectoryHandle('qa-output');
