@@ -1,0 +1,3 @@
+FFmpeg WebAssembly @ffmpeg/core 0.12.10 (GPL-2.0-or-later).
+Corresponding source and build scripts: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.15
+Package: https://registry.npmjs.org/@ffmpeg/core/-/core-0.12.10.tgz
