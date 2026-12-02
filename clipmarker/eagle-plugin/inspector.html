@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Falcon Clips</title>
+<link rel="stylesheet" href="core/clipmarker.css">
+<style>
+  html, body { margin: 0; background: transparent; overflow-x: hidden; overflow-y: auto; }
+  #root { padding: 4px 2px 6px; }
+  .open { width: 100%; margin: 8px 0 10px; padding: 6px; }
+  .ihead .ititle { font-weight: 600; font-size: 12px; line-height: 1.3; word-break: break-word; }
+  .ihead .ifmt { color: var(--cm-muted); font: 11px ui-monospace, Menlo, monospace; margin-top: 3px; }
+  .ifoot { color: var(--cm-muted); font-size: 11px; padding: 8px 0 2px; border-top: 1px solid var(--cm-line); margin-top: 8px; }
+  .cm-row .cm-tc { margin-left: auto; }
+  .msg { color: #8e8e96; font: 12px -apple-system, sans-serif; padding: 8px 2px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="msg">Lade …</div></div>
+<script src="core/clipmarker.js"></script>
+<script src="core/eagle-backend.js"></script>
+<script>
+const CM = window.ClipMarker, FE = window.FalconEagle;
+let mounted = null, mountedId = null, unsubFoot = null;
+
+function applyTheme(theme) {
+  const light = /LIGHT/i.test(String(theme || ""));
+  document.body.classList.toggle("light", light);
+}
+
+async function show() {
+  let items = [];
+  try { items = await eagle.item.getSelected(); } catch (e) { return; }
+  const it = items.length === 1 ? items[0] : null;
+  if (it && it.id === mountedId) return;
+  if (mounted) { mounted.destroy(); mounted = null; }
+  mountedId = it ? it.id : null;
+  const root = document.getElementById("root");
+  if (!it || !CM.canClip(it.ext)) { root.innerHTML = `<div class="msg">Eine WAV, MP3 oder ein Video mit Ton wählen.</div>`; return; }
+  let lib = "";
+  try { lib = eagle.library.path || ""; } catch (e) { /* older Eagle */ }
+  root.innerHTML = `
+    <div class="cm ihead">
+      <div class="ititle">${CM.esc(it.name)}</div>
+      <div class="ifmt">${CM.esc((it.ext || "").toUpperCase())}</div>
+      <button class="cm-pill open">⤢ Groß markieren (Vorschau)</button>
+    </div>
+    <div id="mk"></div>
+    <div class="cm ifoot"></div>`;
+  FE.info(it.filePath).then((j) => { const e = root.querySelector(".ifmt"); if (e) e.textContent = CM.formatLabel(j, it.ext); }).catch(() => {});
+  const foot = root.querySelector(".ifoot");
+  const count = (s) => {
+    const files = new Set(s.clips.map((c) => c.quelle)).size;
+    foot.textContent = s.clips.length ? `Zwischenspeicher: ${s.clips.length} Clips aus ${files} ${files === 1 ? "Datei" : "Dateien"} · Fenster über Plugins › Falcon Clips` : "Zwischenspeicher ist leer.";
+  };
+  FE.store.load().then(count);
+  if (unsubFoot) unsubFoot();
+  unsubFoot = FE.store.subscribe(count);
+  root.querySelector(".open").addEventListener("click", async () => {
+    try { if (it.open) return await it.open(); } catch (e) { /* fall through */ }
+    try { await eagle.item.open(it.id); } catch (e) { alert("Doppelklick auf die Datei öffnet die große Vorschau."); }
+  });
+  FE.log(`Inspector: ${it.name} (${it.ext})`);
+  mounted = CM.mountMarker(document.getElementById("mk"), {
+    store: FE.store,
+    source: { id: it.id, titel: it.name, ext: it.ext, pfad: it.filePath, bibliothek: lib },
+    url: FE.fileUrl(it.filePath),
+    loadPeaks: () => FE.peaks(it.filePath),            // ffmpeg: works for big videos too
+    fallbackUrl: () => FE.actions.fallbackUrl({ pfad: it.filePath }),
+  });
+}
+
+eagle.onPluginCreate(() => {
+  applyTheme(eagle.app.theme);
+  show();
+  setInterval(show, 400);   // Eagle has no selection event; inspectors may also be reloaded per item
+});
+eagle.onThemeChanged && eagle.onThemeChanged(applyTheme);
+</script>
+</body>
+</html>

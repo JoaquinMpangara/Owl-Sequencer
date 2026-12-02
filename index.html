@@ -196,6 +196,16 @@
   #menuBtn { display: none; }
   @media (max-width: 680px) { #menuBtn { display: inline-block; } }
 </style>
+<link rel="stylesheet" href="/clipmarker/clipmarker.css">
+<style>
+  #clipsPanel { position: fixed; top: 0; bottom: 0; right: 300px; width: min(760px, calc(100vw - 300px)); z-index: 30;
+    background: var(--bg); border-left: 1px solid var(--line); box-shadow: -12px 0 30px rgba(0,0,0,.35); }
+  #clipsPanel .cm-close { position: absolute; top: 10px; right: 10px; z-index: 2; }
+  #clipsPanel .cm-btop { padding-right: 44px; }
+  .cmslot { margin-bottom: 12px; }
+  #clipsBtn.on { border-color: var(--accent); }
+</style>
+<script src="/clipmarker/clipmarker.js"></script>
 </head>
 <body>
 <div id="app">
@@ -237,6 +247,7 @@
       </select>
       <button id="upload" class="upbtn" title="Dateien in die Bibliothek hochladen">⇪ Hochladen</button>
       <input id="uploadInput" type="file" multiple hidden>
+      <button id="clipsBtn" class="upbtn" title="Zwischenspeicher: markierte Clips">✂ Clips <span id="clipsCount"></span></button>
       <button id="refresh" class="tbtn" aria-label="Aktualisieren" title="Aktualisieren">⟳</button>
       <span class="status" id="status"></span>
     </div>
@@ -253,6 +264,7 @@
   </aside>
 </div>
 
+<div id="clipsPanel" hidden><button class="tbtn cm-close" id="clipsClose" aria-label="Schließen">✕</button><div id="clipsRoot" style="height:100%"></div></div>
 <div id="ctx" class="menu ctx" hidden></div>
 
 <div class="overlay" id="nameDlg" hidden>
@@ -533,14 +545,17 @@ function renderInspector() {
   const it = S.data && S.data.items.find((i) => i.id === S.sel);
   if (!it) { $("insp").innerHTML = `<div class="hint">Element auswählen, um Details zu sehen.</div>`; return; }
   const src = `/media/${encodeURIComponent(it.id)}?${libQ()}`;
+  const clipable = window.ClipMarker && ClipMarker.canClip(it.ext);
   const preview = isVideo(it)
     ? `<video src="${src}" controls preload="metadata"></video>`
-    : it.audioConvertible ? `<audio src="${src}" controls preload="none"></audio>` : `<img src="${src}" alt="">`;
+    : clipable ? "" : it.audioConvertible ? `<audio src="${src}" controls preload="none"></audio>` : `<img src="${src}" alt="">`;
+  const keep = clipable && cm.marker && cm.key === tab().lib + "/" + it.id ? cm.marker.element.parentNode : null;
   const tags = it.tags.length
     ? `<div class="taglist">${it.tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>`
     : `<div class="field muted">Keine Tags</div>`;
   $("insp").innerHTML = `
-    <div class="preview">${preview}</div>
+    ${preview ? `<div class="preview">${preview}</div>` : ""}
+    ${clipable ? `<div class="cmslot" id="cmSlot"></div>` : ""}
     <div class="field">${esc(it.name)}</div>
     <div class="field muted">${it.annotation ? esc(it.annotation) : "Beschreibung"}</div>
     <div class="prop-h">Eigenschaften</div>
@@ -561,6 +576,109 @@ function renderInspector() {
       <button class="export" data-convert ${convertingAudio.has(JSON.stringify([tab().lib,it.id])) ? "disabled" : ""}>Als neue Audiodatei speichern</button>` : ""}
     <button class="export" data-resolve>⇪ In DaVinci importieren${S.picked.size > 1 ? ` (${S.picked.size})` : ""}</button>
     <a class="export" href="${src}" download="${esc(fullName(it))}">⇪ Exportieren</a>`;
+  mountClipMarker(it, clipable, keep);
+}
+
+/* Falcon Clips: in/out marking in the inspector, buffer panel; shared with the Eagle plugin */
+const cm = { store: window.ClipMarker ? ClipMarker.httpStore("") : null, marker: null, key: "", buffer: null };
+function mountClipMarker(it, clipable, keep) {
+  const slot = $("cmSlot");
+  if (!clipable || !slot) { if (cm.marker) { cm.marker.destroy(); cm.marker = null; cm.key = ""; } return; }
+  const key = tab().lib + "/" + it.id;
+  if (keep && cm.key === key) {
+    slot.replaceWith(keep); keep.id = "cmSlot";
+    const fresh = $("insp").querySelector(".preview video");
+    if (fresh && cm.media) fresh.replaceWith(cm.media);  // keep the playing video the marker drives
+    return;
+  }
+  if (cm.marker) cm.marker.destroy();
+  const holder = document.createElement("div");
+  slot.appendChild(holder);
+  const video = isVideo(it) ? $("insp").querySelector(".preview video") : null;
+  const q = `${encodeURIComponent(it.id)}?${libQ()}`;
+  const opts = {
+    store: cm.store,
+    source: { id: it.id, titel: it.name, ext: it.ext, bibliothek: tab().lib },
+    url: `/media/${q}`,
+    loadPeaks: () => ClipMarker.fetchPeaks(`/api/clips/peaks/${q}`),   // ffmpeg on the server, big videos too
+    fallbackUrl: `/api/clips/proxy/${q}`,
+    media: video || undefined,
+  };
+  cm.key = key;
+  cm.media = video;
+  cm.marker = ClipMarker.mountMarker(holder, opts);
+  if (video) {
+    /* the browser cannot play this video (ProRes, PCM sound in MOV …): mark on a sound-only copy */
+    const unplayable = () => {
+      if (cm.key !== key || !cm.marker) return;
+      cm.marker.destroy();
+      holder.innerHTML = "";
+      cm.media = null;
+      cm.marker = ClipMarker.mountMarker(holder, { ...opts, media: undefined, url: opts.fallbackUrl });
+      video.closest(".preview").innerHTML = `<div class="hint" style="padding:24px 10px">Bild hier nicht abspielbar (z. B. ProRes). Ton und Marken laufen über eine Tonspur-Kopie.</div>`;
+    };
+    if (video.error) unplayable(); else video.addEventListener("error", unplayable, { once: true });
+  }
+}
+const falconClipActions = {
+  mediaUrl: (q) => "/api/clips/media/" + encodeURIComponent(q.id),
+  fallbackUrl: async (q) => "/api/clips/proxy/" + encodeURIComponent(q.id) + "?lib=" + encodeURIComponent(q.bibliothek || ""),
+  openSource(q) {
+    const lib = S.libs.libraries.find((l) => l.id === q.bibliothek || l.path === q.bibliothek);
+    if (lib && lib.id !== tab().lib) { tab().lib = lib.id; load(true).then(() => this.openSource(q)); return; }
+    if (!S.data || !S.data.items.some((i) => i.id === q.id)) { cm.buffer.status("Quelle ist in dieser Bibliothek nicht zu finden.", true); return; }
+    Object.assign(tab(), { view: "all", folder: "" });
+    S.view = "all"; S.folder = ""; S.query = ""; $("q").value = "";
+    S.sel = q.id; S.picked = new Set([q.id]);
+    renderAll();
+    document.querySelector(".card.sel")?.scrollIntoView({ block: "center" });
+  },
+  info: (q) => fetch("/api/clips/info/" + encodeURIComponent(q.id) + "?lib=" + encodeURIComponent(q.bibliothek || "")).then((r) => r.json()),
+  peaks: (q) => ClipMarker.fetchPeaks("/api/clips/peaks/" + encodeURIComponent(q.id) + "?lib=" + encodeURIComponent(q.bibliothek || "")),
+  exportFolder: (state) => state.exportOrdner || "~/Music/Falcon Clips",
+  revealExport: () => api("/api/clips/reveal", {}),
+  async copyClips(ids) {
+    const r = await api("/api/clips/copy", { ids });
+    if (r.error) throw new Error(r.error);
+    return r.message;
+  },
+  async exportClips(ids) {
+    const r = await api("/api/clips/export", { ids, reveal: true });
+    if (r.error) throw new Error(r.error);
+    return r.message;
+  },
+  async toResolve(ids) {
+    const r = await api("/api/clips/resolve", { ids, run: true });
+    if (r.error) throw new Error(r.error);
+    const log = r.resolve && r.resolve.log ? r.resolve.log.split("\n").pop() : "";
+    return r.resolve && r.resolve.ok ? `${r.queued} Clips in DaVinci, Bin „Falcon Clips“.`
+      : `${r.queued} Clips warten. ${log ? "Resolve: " + log + ". " : ""}In Resolve: Workspace › Scripts › Falcon Import.`;
+  },
+  /* Browser drag: Chrome turns DownloadURL into a real file when dropped (Finder; Resolve if it accepts file drops) */
+  dragClips(ids, state, e) {
+    const c = state.clips.find((x) => x.id === ids[0]);
+    if (!c) return;
+    const q = state.quellen[c.quelle] || {};
+    const ext = ClipMarker.isVideo(q.ext) ? (String(q.ext).toLowerCase() === "mov" ? "mov" : "mp4") : (String(q.ext).toLowerCase() === "mp3" ? "mp3" : "wav");
+    const mime = { wav: "audio/wav", mp3: "audio/mpeg", mov: "video/quicktime", mp4: "video/mp4" }[ext];
+    const url = location.origin + "/api/clips/file/" + encodeURIComponent(c.id);
+    e.dataTransfer.setData("DownloadURL", `${mime}:${ClipMarker.exportName(state, c)}.${ext}:${url}`);
+    e.dataTransfer.setData("text/uri-list", url);
+  },
+};
+function toggleClips(open) {
+  open = open ?? $("clipsPanel").hidden;
+  $("clipsPanel").hidden = !open;
+  $("clipsBtn").classList.toggle("on", open);
+  if (open && !cm.buffer) cm.buffer = ClipMarker.mountBuffer($("clipsRoot"), { store: cm.store, actions: falconClipActions });
+}
+if (cm.store) {
+  $("clipsBtn").addEventListener("click", () => toggleClips());
+  $("clipsClose").addEventListener("click", () => toggleClips(false));
+  cm.store.subscribe((s) => { $("clipsCount").textContent = s.clips.length ? `(${s.clips.length})` : ""; });
+  cm.store.load().then((s) => { $("clipsCount").textContent = s.clips.length ? `(${s.clips.length})` : ""; });
+} else {
+  $("clipsBtn").hidden = true;
 }
 
 function renderAll() { renderSide(); renderGrid(); renderInspector(); syncTab(); }

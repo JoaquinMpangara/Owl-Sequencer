@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Falcon Clips · Zwischenspeicher</title>
+<link rel="stylesheet" href="core/clipmarker.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #1f1f22; overflow: hidden; }
+  body.light { background: #f4f4f6; }
+  #root { height: 100%; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="core/clipmarker.js"></script>
+<script src="core/eagle-backend.js"></script>
+<script>
+const CM = window.ClipMarker, FE = window.FalconEagle;
+let buffer = null;
+function applyTheme(theme) { document.body.classList.toggle("light", /LIGHT/i.test(String(theme || ""))); }
+eagle.onPluginCreate(() => {
+  applyTheme(eagle.app.theme);
+  buffer = CM.mountBuffer(document.getElementById("root"), { store: FE.store, actions: FE.actions });
+});
+eagle.onThemeChanged && eagle.onThemeChanged(applyTheme);
+window.addEventListener("falcon-clips-error", (e) => buffer && buffer.status(e.detail, true));
+</script>
+</body>
+</html>

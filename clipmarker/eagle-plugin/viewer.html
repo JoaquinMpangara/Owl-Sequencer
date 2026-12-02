@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Falcon Clips</title>
+<link rel="stylesheet" href="core/clipmarker.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #1f1f22; color: #e9e9ec; overflow: hidden;
+    font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+  body.light { background: #f4f4f6; color: #1f1f22; }
+  #app { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 16px 24px 14px; gap: 12px; }
+  #pic { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  #pic video { max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; }
+  #pic.audio { flex: 0 0 auto; }
+  .title { font-size: 15px; font-weight: 600; text-align: center; opacity: .95; padding: 6px 0 0; }
+  .fmt { text-align: center; color: #8e8e96; font: 12px ui-monospace, Menlo, monospace; margin-top: 3px; }
+  .head { flex: 0 0 auto; }
+  #pic .msg { color: #8e8e96; text-align: center; }
+  #mk { flex: 0 0 auto; }
+  #app.audio-only #mk { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .cm-wave { height: 150px; }
+  #app.audio-only .cm-wave { height: 220px; }
+  .cm-list { max-height: 26vh; overflow: auto; }
+  .cm-hint { font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="pic"></div>
+  <div id="mk"></div>
+</div>
+<script src="core/clipmarker.js"></script>
+<script src="core/eagle-backend.js"></script>
+<script>
+/* Eagle preview ("viewer") for audio and video: the waveform with in/out marking sits
+   right in the preview. Eagle passes ?id=&path=&theme= and gives this page its plugin API. */
+const CM = window.ClipMarker, FE = window.FalconEagle;
+const q = new URLSearchParams(location.search);
+const id = q.get("id"), file = q.get("path");
+const ext = (file.split(".").pop() || "").toLowerCase();
+const baseName = file.split("/").pop().replace(/\.[^.]+$/, "");
+document.body.classList.toggle("light", /LIGHT/i.test(q.get("theme") || ""));
+
+let marker = null;
+
+async function start() {
+  let titel = baseName, lib = "";
+  try {
+    const it = await Promise.race([eagle.item.getById(id), new Promise((r) => setTimeout(() => r(null), 1500))]);
+    if (it && it.name) titel = it.name;
+  } catch (e) { /* name from the file */ }
+  try { lib = eagle.library.path || ""; } catch (e) { /* unknown */ }
+  const source = { id, titel, ext, pfad: file, bibliothek: lib };
+  const pic = document.getElementById("pic"), app = document.getElementById("app");
+  const opts = {
+    store: FE.store,
+    source,
+    url: FE.fileUrl(file),
+    loadPeaks: () => FE.peaks(file),
+    fallbackUrl: () => FE.actions.fallbackUrl({ pfad: file }),
+  };
+  if (CM.isVideo(ext)) {
+    const v = document.createElement("video");
+    v.src = FE.fileUrl(file);
+    v.preload = "auto";
+    v.playsInline = true;
+    pic.appendChild(v);
+    v.addEventListener("click", () => (v.paused ? v.play() : v.pause()));
+    opts.media = v;
+    v.addEventListener("error", () => {
+      /* picture not playable here (e.g. ProRes): keep marking on a sound-only copy */
+      if (marker) marker.destroy();
+      FE.log("Video nicht abspielbar, nehme Tonspur-Kopie", true);
+      pic.innerHTML = `<div class="msg">Bild hier nicht abspielbar. Ton und Marken laufen über eine Tonspur-Kopie.</div>`;
+      marker = CM.mountMarker(document.getElementById("mk"), { ...opts, media: undefined });
+    }, { once: true });
+  } else {
+    pic.className = "audio";
+    app.classList.add("audio-only");
+    pic.innerHTML = `<div class="title">${CM.esc(titel)}</div><div class="fmt"></div>`;
+  }
+  marker = CM.mountMarker(document.getElementById("mk"), opts);
+  /* title + format line above the waveform for video too */
+  const head = document.createElement("div"); head.className = "head";
+  head.innerHTML = `<div class="title">${CM.esc(titel)}</div><div class="fmt"></div>`;
+  if (CM.isVideo(ext)) app.insertBefore(head, document.getElementById("mk"));
+  FE.info(file).then((j) => document.querySelectorAll(".fmt").forEach((e) => (e.textContent = CM.formatLabel(j, ext)))).catch(() => {});
+  FE.log(`Vorschau offen: ${titel} (${ext})`);
+  setTimeout(() => { const w = document.querySelector(".cm-wave"); if (w) w.focus(); }, 300);
+}
+
+let started = false;
+const go = () => { if (!started) { started = true; start(); } };
+if (window.eagle && eagle.onPluginCreate) eagle.onPluginCreate(go);
+setTimeout(go, 600);   // in case the create event came before this script
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+    "id": "26b61367-75e1-4a3f-8c1e-1d4cd3975644",
+    "version": "0.2.0",
+    "platform": "all",
+    "arch": "all",
+    "name": "Falcon Clips",
+    "description": "In und Out auf der Wellenform ziehen, Clips im Zwischenspeicher sammeln, exportieren und an DaVinci Resolve geben.",
+    "logo": "/logo.png",
+    "keywords": [
+        "audio",
+        "clips",
+        "in out",
+        "davinci",
+        "falcon"
+    ],
+    "dependencies": [
+        "ffmpeg"
+    ],
+    "devTools": true,
+    "main": {
+        "url": "index.html",
+        "width": 760,
+        "height": 560,
+        "minWidth": 520,
+        "minHeight": 320,
+        "backgroundColor": "#1f1f22",
+        "alwaysOnTop": false
+    },
+    "preview": {
+        "wav,mp3,aif,aiff,flac,m4a,ogg,aac,mp4,mov,m4v,webm,mkv": {
+            "inspector": {
+                "path": "inspector.html",
+                "height": 260,
+                "multiSelect": false
+            },
+            "viewer": {
+                "path": "viewer.html"
+            }
+        }
+    }
+}
